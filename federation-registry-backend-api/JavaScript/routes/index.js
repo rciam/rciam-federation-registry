@@ -46,6 +46,65 @@ const {
   clearCookies,
 } = require("./authentication.js");
 var CryptoJS = require("crypto-js");
+const { randomBytes } = require("crypto");
+
+const CLIENT_SECRET_AUTH_METHODS = [
+  "client_secret_basic",
+  "client_secret_post",
+  "client_secret_jwt",
+];
+
+function canEditClientCredentials(req) {
+  const actions = req.user?.role?.actions || [];
+  return ["review_petition", "review_restricted"].some((action) =>
+    actions.includes(action),
+  );
+}
+
+async function applyClientCredentialPolicy(req, res, next) {
+  try {
+    if (
+      tenant_config[req.params.tenant]?.generate_client_credentials !== true ||
+      canEditClientCredentials(req) ||
+      req.body.protocol !== "oidc" ||
+      !["create", "edit"].includes(req.body.type)
+    ) {
+      return next();
+    }
+
+    let currentCredentials = {};
+    if (req.body.type === "edit") {
+      const service = await db.service.get(
+        req.body.service_id,
+        req.params.tenant,
+      );
+      currentCredentials = service?.service_data || {};
+    } else if (req.params.id) {
+      const petition = await db.petition.get(
+        req.params.id,
+        req.params.tenant,
+        req.user,
+      );
+      currentCredentials = petition?.service_data || {};
+    }
+
+    // The deployment agent generates a null client_id and returns it after deployment.
+    req.body.client_id =
+      req.body.type === "create" && !req.params.id
+        ? null
+        : (currentCredentials.client_id ?? null);
+    req.body.client_secret = CLIENT_SECRET_AUTH_METHODS.includes(
+      req.body.token_endpoint_auth_method,
+    )
+      ? currentCredentials.client_secret || randomBytes(64).toString("base64url")
+      : null;
+    req.body.generate_client_secret = false;
+
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+}
 
 // ----------------------------------------------------------
 // ************************* Routes *************************
@@ -1142,6 +1201,7 @@ router.get("/tenants/:tenant/petitions/:id", authenticate, (req, res, next) => {
 router.post(
   "/tenants/:tenant/petitions",
   authenticate,
+  applyClientCredentialPolicy,
   petitionValidationRules(),
   validate,
   formatPetition,
@@ -1285,6 +1345,7 @@ router.delete(
 router.put(
   "/tenants/:tenant/petitions/:id",
   authenticate,
+  applyClientCredentialPolicy,
   formatPetition,
   formatServiceBooleanForValidation,
   serviceValidationRules({
