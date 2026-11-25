@@ -1,4 +1,7 @@
-const countryData = require("country-region-data");
+const {
+  countryCodes,
+  getCustomCountryCodes,
+} = require("./countryUtils.js");
 const { body, query, validationResult, param } = require("express-validator");
 const { reg } = require("./regex.js");
 const { validateRedirectUri } = require("./redirectUriValidation.js");
@@ -7,14 +10,10 @@ var config = require("./config");
 var defaultAttributes = require("./tenant_config/requested_attributes.json");
 const { db } = require("./db");
 const e = require("express");
-let countryCodes = [];
 var stringConstructor = "test".constructor;
 const fs = require("fs");
 var util = require("util");
 const logFile = "./validation/validation.log";
-countryData.forEach((country) => {
-  countryCodes.push(country.countryShortCode.toLowerCase());
-});
 
 const amsIngestValidation = () => {
   return [
@@ -743,12 +742,18 @@ const serviceValidationRules = (options, req) => {
       .if((value) => {
         return value;
       })
-      .custom((country) => {
-        if (!country || countryCodes.includes(country)) {
-          return true;
-        } else {
-          return false;
-        }
+      .custom((country, { req, path }) => {
+        let tenant = options.tenant_param
+          ? req.params.tenant
+          : req.body[path.match(/\[(.*?)\]/)[1]].tenant;
+        let customCountryCodes = getCustomCountryCodes(
+          tenant_config[tenant].form.custom_countries,
+        );
+        return (
+          !country ||
+          countryCodes.includes(country) ||
+          customCountryCodes.includes(country)
+        );
       })
       .withMessage("Invalid Country Code"),
     body("*.service_description")

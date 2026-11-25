@@ -11,6 +11,7 @@ var diff = require('deep-diff').diff;
 const {postPetitionError,checkAvailability,setUser,putPetition} = require('./helpers.js');
 let userToken = {}
 var config = require('../config');
+const {getCustomCountryCodes} = require('../countryUtils.js');
 const base64url = require('base64url');
 
 //var petition=10;
@@ -45,6 +46,80 @@ describe('Service registry API Integration Tests', function() {
     it('should cactch saml wrong field values',function(done){
       postPetitionError(validationRequests.saml_values,'tenant_1',validationResponses.create.saml_values,done);
     })
+  })
+  describe('# Custom country options', function(){
+    it('should ignore malformed, duplicate, and standard-code configuration', function(){
+      const codes = getCustomCountryCodes([
+        null,
+        {},
+        {countryName:'Missing code'},
+        {countryName:'Invalid code',countryShortCode:42},
+        {countryName:'International organisation',countryShortCode:'INT'},
+        {countryName:'Duplicate code',countryShortCode:'int'},
+        {countryName:'Standard code collision',countryShortCode:'GR'}
+      ]);
+
+      expect(codes).to.eql(['int']);
+      expect(getCustomCountryCodes({})).to.eql([]);
+      expect(getCustomCountryCodes()).to.eql([]);
+    });
+    it('should support configured values on create and edit only for their tenant', async function(){
+      let customPetition;
+      const customOidc = {...create.oidc,client_id:'customCountryTest'};
+
+      try {
+        const unknownCountry = await request(server)
+          .post('/tenants/tenant_1/petitions')
+          .set({Authorization: userToken})
+          .send({type:'create',...customOidc,country:'not-a-country'})
+          .expect(422);
+        expect(unknownCountry.body).to.deep.include({
+          '[0].country':'Invalid Country Code'
+        });
+
+        const creation = await request(server)
+          .post('/tenants/tenant_1/petitions')
+          .set({Authorization: userToken})
+          .send({type:'create',...customOidc,country:'INT'})
+          .expect(200);
+        customPetition = creation.body.id;
+
+        let fetched = await request(server)
+          .get('/tenants/tenant_1/petitions/'+customPetition+'?type=open')
+          .set({Authorization: userToken})
+          .expect(200);
+        expect(fetched.body.petition.country).to.equal('int');
+
+        await request(server)
+          .put('/tenants/tenant_1/petitions/'+customPetition)
+          .set({Authorization: userToken})
+          .send({type:'create',...customOidc,country:'ERIC'})
+          .expect(200);
+
+        fetched = await request(server)
+          .get('/tenants/tenant_1/petitions/'+customPetition+'?type=open')
+          .set({Authorization: userToken})
+          .expect(200);
+        expect(fetched.body.petition.country).to.equal('eric');
+
+        const otherTenant = await request(server)
+          .post('/tenants/tenant_2/petitions')
+          .set({Authorization: setUser(users.tenant_2.operator_user)})
+          .send({type:'create',...customOidc,country:'INT'})
+          .expect(422);
+        expect(otherTenant.body).to.deep.include({
+          '[0].country':'Invalid Country Code'
+        });
+      } finally {
+        setUser(users.tenant_1.operator_user);
+        if(customPetition) {
+          await request(server)
+            .delete('/tenants/tenant_1/petitions/'+customPetition)
+            .set({Authorization: userToken})
+            .expect(200);
+        }
+      }
+    });
   })
   describe('# OIDC Petition lifecycle',function(){
     describe('# Create Petition',function(){

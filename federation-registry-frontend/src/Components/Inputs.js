@@ -16,7 +16,7 @@ import Table from "react-bootstrap/Table";
 import Tooltip from "react-bootstrap/Tooltip";
 import Overlay from "react-bootstrap/Overlay";
 import { useTranslation } from "react-i18next";
-import countryData from "country-region-data";
+import { getCountryOptions } from "../countryUtils.js";
 import { Logout, NotFound } from "./Modals.js";
 import CopyToClipboardComponent from "./CopyToClipboard.js";
 import { tenantContext } from "../context.js";
@@ -827,7 +827,7 @@ export function CountrySelect(props) {
           disabled={props.disabled}
           placeholder="Select country..."
         >
-          {[{ countryName: "Select your country..." }, ...countryData].map(
+          {[{ countryName: "Select your country..." }, ...getCountryOptions(props.customCountries)].map(
             (country, index) => (
               <option
                 key={index}

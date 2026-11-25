@@ -49,8 +49,8 @@ import ManageTags from "./Components/ManageTags.js";
 import * as yup from "yup";
 import { useTranslation } from "react-i18next";
 import parse from "html-react-parser";
-import countryData from "country-region-data";
 import { getDeviceCodeValidityLimits } from "./deviceCodeValidity.js";
+import { getCountryCodes } from "./countryUtils.js";
 import {
   SimpleInput,
   AccessTokenValidationModel,
@@ -84,7 +84,6 @@ const { reg } = require("./regex.js");
 var availabilityCheckTimeout;
 var urlCheckTimeout;
 var urlCheckTimeoutResponse;
-var countries;
 let integrationEnvironment;
 let application_type;
 let timeouts = {};
@@ -155,13 +154,13 @@ const ServiceForm = (props) => {
   const deviceCodeValidityLimits = getDeviceCodeValidityLimits(
     tenant.form_config,
   );
+  const countries = getCountryCodes(tenant?.form_config?.custom_countries);
 
   useEffect(() => {
     //Get tags
     if (props.user.actions.includes("manage_tags") && service_id) {
       getTags();
     }
-    countries = [];
     if (service_id || petition_id) {
       setShowInitErrors(true);
     }
@@ -179,9 +178,6 @@ const ServiceForm = (props) => {
       props.initialValues.integration_environment =
         props.integration_environment;
     }
-    countryData.forEach((item, index) => {
-      countries.push(item.countryShortCode.toLowerCase());
-    });
     if (props.disabled || props.review) {
       setDisabled(true);
     }
@@ -2602,6 +2598,7 @@ const ServiceForm = (props) => {
                           touched={touched.country}
                         >
                           <CountrySelect
+                            customCountries={tenant.form_config.custom_countries}
                             onBlur={handleBlur}
                             placeholder={"Select country"}
                             name="country"

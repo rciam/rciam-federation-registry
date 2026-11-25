@@ -62,6 +62,25 @@ federation-registry-backend-api/JavaScript/config.json
 \*Note: If you are running federation registry in a development instance consider using a [mock deployer](https://github.com/rciam/rciam-federation-registry-agent/tree/mock-deployer). 
 
 
+##### Custom country options
+
+A tenant can add non-standard entries to the service form's **Select country** field. Add `custom_countries` to the existing top-level `form` object in the tenant configuration file:
+
+```json
+"custom_countries": [
+  {
+    "countryName": "International organisation",
+    "countryShortCode": "INT"
+  },
+  {
+    "countryName": "(ERIC) European Research Infrastructure Consortium",
+    "countryShortCode": "ERIC"
+  }
+]
+```
+
+Custom entries appear before the standard library countries. Codes are case-insensitive and are stored in lowercase. Entries with missing or invalid names/codes, duplicate codes, or codes that collide with standard countries are ignored. 
+
 #### **Backend API**
 
 **Configure Environment File**
