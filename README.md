@@ -75,7 +75,16 @@ AMS_VER_HASH = verification_hash_used_to_activate_push_subscription
 ADMIN_AUTH_KEY = authorization_key_for_administrative_routes
 CORS = external_urls_allowed
 TOKEN_KEY = token_used_for_encription
+LOG_DESTINATIONS = both
+LOG_IGNORE_PATTERNS =
+EXPRESS_TRUST_PROXY = false
 ```
+
+Logging variables:
+
+- `LOG_DESTINATIONS` selects where application, access, and error logs are written. Valid values are `console`, `file`, and `both`; the default and fallback for unsupported values is `both`. File logs are written to `federation-registry-backend-api/JavaScript/logs/logs.log`, so the backend process must be able to write to that directory.
+- `LOG_IGNORE_PATTERNS` is an optional comma-separated list of exact request URLs to exclude from access logging. These values are not regular expressions or glob patterns. `/agent/get_new_configurations` is always excluded. This setting does not suppress application or error logs.
+- `EXPRESS_TRUST_PROXY` configures Express `trust proxy` and therefore which address is recorded as the client IP in access logs. It accepts `false`, `true`, a proxy hop count, or an Express-compatible IP/subnet value such as `loopback` or `10.0.0.0/8`. Keep it `false` unless the deployment's trusted reverse-proxy topology is known; an overly broad value can allow spoofed forwarding headers to affect the logged address.
 
 **Configure Database File**
 `federation-registry-backend-api/db-config/db-config.json`
@@ -102,8 +111,27 @@ For the frontend we need to configure where the backend api is located:
     "tenant2":"http://localhost:5000/"
   },
   "basename": "/",
+  "check_url_reachability": false
 }
 ```
+
+`check_url_reachability` lets the browser fetch the urls users type to warn that they are unreachable,
+and preview a logo from its own address. Off as shipped, which is what a deployment whose
+Content-Security-Policy restricts `connect-src` wants; urls are validated by syntax either way. The
+file is compiled into the bundle, so rebuild the image after a change.
+
+#### Metadata endpoint migration
+
+The unauthenticated `GET /util/metadata_info` endpoint has been removed. Consumers must use
+`GET /tenants/{tenant}/util/metadata_info`, send the existing tenant session cookie or bearer token,
+and read error details from the JSON `error` field instead of the HTTP reason phrase. There is no
+fetching compatibility alias: retaining the old public endpoint would restore the SSRF exposure.
+
+Deploy the backend and frontend from the same release together. Before upgrading, inspect access
+logs for calls to `/util/metadata_info` and migrate scripts, monitors, generated clients, and external
+integrations. A rollback must roll back both components. After deployment, monitor 400, 401, 413,
+422, 429, 502, and 504 responses from the new endpoint. This endpoint authenticates the caller but
+does not verify XML signatures or establish trust in the metadata publisher.
 
 #### **AMS Agent**
 
