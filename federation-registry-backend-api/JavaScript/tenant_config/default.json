@@ -43,6 +43,7 @@
     "text": "DEVEL"
   },
   "form": {
+    "custom_countries": [],
     "supported_attributes": [
       "voPersonID",
       "displayName",

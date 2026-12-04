@@ -240,6 +240,16 @@
         }
     },
     "form": {
+        "custom_countries": [
+            {
+                "countryName": "International organisation",
+                "countryShortCode": "INT"
+            },
+            {
+                "countryName": "(ERIC) European Research Infrastructure Consortium",
+                "countryShortCode": "ERIC"
+            }
+        ],
         "supported_attributes": ["voPersonID","displayName","givenName","sn","mail","voPersonVerifiedEmail","uid","eduPersonEntitlement","voPersonExternalAffiliation","sshPublicKey","eduPersonOrcid","voPersonCertificateDN","voPersonCertificateIssuerDN","distinguishedName","isServiceUser","eduPersonAssurance"],
         "multivalue_fields": {
             "general": ["contacts"],
