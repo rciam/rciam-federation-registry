@@ -1368,7 +1368,11 @@ export function ClientSecret(props) {
           type="text"
           name="client_secret"
           className="col-form-label-sm"
-          value={t("input_generate")}
+          value={
+            props.automaticGeneration
+              ? t("input_generate_after_deployment")
+              : t("input_generate")
+          }
           disabled={true}
         />
       ) : (

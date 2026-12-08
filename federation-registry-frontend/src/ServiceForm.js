@@ -155,6 +155,13 @@ const ServiceForm = (props) => {
   const deviceCodeValidityLimits = getDeviceCodeValidityLimits(
     tenant.form_config,
   );
+  const canEditClientCredentials = [
+    "review_petition",
+    "review_restricted",
+  ].some((action) => props.user.actions.includes(action));
+  const generateClientCredentials =
+    tenant?.config?.generate_client_credentials === true &&
+    !canEditClientCredentials;
 
   useEffect(() => {
     //Get tags
@@ -212,6 +219,12 @@ const ServiceForm = (props) => {
           }
         },
       );
+    }
+
+    if (isNewRegistration && generateClientCredentials) {
+      props.initialValues.client_id = null;
+      props.initialValues.client_secret = "";
+      props.initialValues.generate_client_secret = true;
     }
 
     // Check restrictions for review
@@ -1725,7 +1738,9 @@ const ServiceForm = (props) => {
   };
 
   const postApi = async (data) => {
-    data = generateValues(data);
+    if (!generateClientCredentials) {
+      data = generateValues(data);
+    }
     let organization_id;
     let createOrganization;
     if (
@@ -2790,7 +2805,11 @@ const ServiceForm = (props) => {
                                     tenant.form_config.more_info.client_id
                                   }
                                   title={t("form_client_id")}
-                                  description={t("form_client_id_desc")}
+                                  description={t(
+                                    generateClientCredentials
+                                      ? "form_client_id_auto_desc"
+                                      : "form_client_id_desc",
+                                  )}
                                   error={
                                     checkingAvailability
                                       ? null
@@ -2800,7 +2819,11 @@ const ServiceForm = (props) => {
                                 >
                                   <SimpleInput
                                     name="client_id"
-                                    placeholder={t("form_type_prompt")}
+                                    placeholder={
+                                      generateClientCredentials
+                                        ? null
+                                        : t("form_type_prompt")
+                                    }
                                     onChange={(e) => {
                                       setFieldTouched("client_id");
                                       handleChange(e);
@@ -2816,7 +2839,11 @@ const ServiceForm = (props) => {
                                           !checkingAvailability
                                     }
                                     onBlur={handleBlur}
-                                    disabled={disabled || service_id}
+                                    disabled={
+                                      disabled ||
+                                      (service_id && !canEditClientCredentials) ||
+                                      generateClientCredentials
+                                    }
                                     changed={
                                       props.changes
                                         ? props.changes.client_id
@@ -2990,7 +3017,8 @@ const ServiceForm = (props) => {
                                       generate_client_secret={
                                         values.generate_client_secret
                                       }
-                                      disabled={disabled}
+                                      disabled={disabled || generateClientCredentials}
+                                      automaticGeneration={generateClientCredentials}
                                       changed={
                                         props.changes
                                           ? props.changes.client_secret

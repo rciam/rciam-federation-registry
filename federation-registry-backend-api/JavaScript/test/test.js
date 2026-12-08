@@ -1083,5 +1083,212 @@ describe('Service registry API Integration Tests', function() {
     })
 
   })
-  
+
+  describe('# Automatic OIDC client credentials', function () {
+    let generatedPetitionId;
+    let generatedServiceId;
+    let generatedSecret;
+
+    const confidentialOidc = {
+      ...create.oidc,
+      integration_environment: 'demo',
+      client_id: 'userSuppliedClientId',
+      client_secret: 'userSuppliedSecret',
+      token_endpoint_auth_method: 'client_secret_basic',
+      token_endpoint_auth_signing_alg: null,
+      jwks: null,
+      jwks_uri: ''
+    };
+
+    before(async function () {
+      this.timeout(45000);
+      for (let attempt = 0; attempt < 400 && !global.tenant_config?.tenant_1?.form; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      if (!global.tenant_config?.tenant_1?.form) {
+        throw new Error('Tenant configuration was not initialized');
+      }
+      global.tenant_config.tenant_1.generate_client_credentials = true;
+    });
+
+    after(function () {
+      if (global.tenant_config?.tenant_1) {
+        delete global.tenant_config.tenant_1.generate_client_credentials;
+      }
+    });
+
+    it('should generate credentials instead of using values supplied by a user', async function () {
+      userToken = setUser(users.tenant_1.end_user);
+      const created = await request(server)
+        .post('/tenants/tenant_1/petitions')
+        .set({ Authorization: userToken })
+        .send({ type: 'create', ...confidentialOidc })
+        .expect(200);
+
+      generatedPetitionId = created.body.id;
+      const fetched = await request(server)
+        .get('/tenants/tenant_1/petitions/' + generatedPetitionId + '?type=open')
+        .set({ Authorization: userToken })
+        .expect(200);
+
+      generatedSecret = fetched.body.petition.client_secret;
+      expect(fetched.body.petition.client_id).to.equal(null);
+      expect(generatedSecret).to.be.a('string').with.lengthOf.at.least(64);
+      expect(generatedSecret).not.to.equal(confidentialOidc.client_secret);
+    });
+
+    it('should preserve generated credentials when a user edits a registration request', async function () {
+      userToken = setUser(users.tenant_1.end_user);
+      await request(server)
+        .put('/tenants/tenant_1/petitions/' + generatedPetitionId)
+        .set({ Authorization: userToken })
+        .send({
+          type: 'create',
+          ...confidentialOidc,
+          service_name: 'Updated automatic credentials service',
+          client_id: 'anotherUserClientId',
+          client_secret: 'anotherUserSecret'
+        })
+        .expect(200);
+
+      const fetched = await request(server)
+        .get('/tenants/tenant_1/petitions/' + generatedPetitionId + '?type=open')
+        .set({ Authorization: userToken })
+        .expect(200);
+
+      expect(fetched.body.petition.client_id).to.equal(null);
+      expect(fetched.body.petition.client_secret).to.equal(generatedSecret);
+    });
+
+    it('should expose generated credentials on the deployed service and preserve them during reconfiguration', async function () {
+      userToken = setUser(users.tenant_1.operator_user);
+      const approved = await request(server)
+        .put('/tenants/tenant_1/petitions/' + generatedPetitionId + '/review')
+        .set({ Authorization: userToken })
+        .send({ type: 'approve' })
+        .expect(200);
+      generatedServiceId = approved.body.service_id;
+      expect(generatedServiceId).to.be.a('number');
+
+      // Approval responds before its transaction completes; wait for the service to be visible.
+      let serviceVisible = false;
+      for (let attempt = 0; attempt < 50 && !serviceVisible; attempt++) {
+        const service = await request(server)
+          .get('/tenants/tenant_1/services/' + generatedServiceId)
+          .set({ Authorization: userToken });
+        serviceVisible = service.status === 200;
+        if (!serviceVisible) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      }
+      expect(serviceVisible, 'approved service should be committed before deployment').to.equal(true);
+
+      const configuredAgents = await request(server)
+        .get('/tenants/tenant_1/agents')
+        .set('X-Api-Key', process.env.ADMIN_AUTH_KEY)
+        .expect(200);
+      const deployerAgents = configuredAgents.body.agents.filter((agent) =>
+        agent.entity_protocol === 'oidc' &&
+        agent.entity_type === 'service' &&
+        agent.integration_environment === 'demo'
+      );
+      expect(deployerAgents).to.have.lengthOf.at.least(1);
+
+      await request(server)
+        .put('/agent/set_services_state')
+        .set('X-Api-Key', process.env.AMS_AGENT_KEY)
+        .send([{
+          tenant: 'tenant_1',
+          id: generatedServiceId,
+          protocol: 'oidc',
+          state: 'waiting-deployment',
+          integration_environment: 'demo'
+        }])
+        .expect(200);
+
+      const messages = deployerAgents.map((agent, index) => ({
+        message: {
+          attributes: { key: 'value' },
+          data: Buffer.from(JSON.stringify({
+            id: generatedServiceId,
+            state: 'deployed',
+            agent_id: agent.id,
+            client_id: index === 0 ? 'deploymentGeneratedClientId' : undefined
+          })).toString('base64'),
+          messageId: 'automatic-client-credentials-' + agent.id
+        },
+        subscription: 'projects/myproject/subscriptions/mysubscription'
+      }));
+      await request(server)
+        .post('/ams/ingest')
+        .set({ Authorization: process.env.AMS_AUTH_KEY })
+        .send({ messages })
+        .expect(200);
+
+      userToken = setUser(users.tenant_1.end_user);
+      const deployed = await request(server)
+        .get('/tenants/tenant_1/services/' + generatedServiceId)
+        .set({ Authorization: userToken })
+        .expect(200);
+      expect(deployed.body.state).to.equal('deployed');
+      expect(deployed.body.service.client_id).to.equal('deploymentGeneratedClientId');
+      expect(deployed.body.service.client_secret).to.equal(generatedSecret);
+
+      const reconfiguration = await request(server)
+        .post('/tenants/tenant_1/petitions')
+        .set({ Authorization: userToken })
+        .send({
+          type: 'edit',
+          service_id: generatedServiceId,
+          ...edit.oidc,
+          integration_environment: 'demo',
+          client_id: 'userChangedClientId',
+          client_secret: 'userChangedSecret',
+          token_endpoint_auth_method: 'client_secret_basic',
+          token_endpoint_auth_signing_alg: null,
+          jwks: null,
+          jwks_uri: ''
+        })
+        .expect(200);
+
+      const fetched = await request(server)
+        .get('/tenants/tenant_1/petitions/' + reconfiguration.body.id + '?type=open')
+        .set({ Authorization: userToken })
+        .expect(200);
+      expect(fetched.body.petition.client_id).to.equal('deploymentGeneratedClientId');
+      expect(fetched.body.petition.client_secret).to.equal(generatedSecret);
+
+      await request(server)
+        .delete('/tenants/tenant_1/petitions/' + reconfiguration.body.id)
+        .set({ Authorization: userToken })
+        .expect(200);
+    });
+
+    it('should allow an administrator to supply client credentials manually', async function () {
+      userToken = setUser(users.tenant_1.manager_user);
+      const created = await request(server)
+        .post('/tenants/tenant_1/petitions')
+        .set({ Authorization: userToken })
+        .send({
+          type: 'create',
+          ...confidentialOidc,
+          client_id: 'administratorClientId',
+          client_secret: 'administratorSecret'
+        })
+        .expect(200);
+
+      const fetched = await request(server)
+        .get('/tenants/tenant_1/petitions/' + created.body.id + '?type=open')
+        .set({ Authorization: userToken })
+        .expect(200);
+      expect(fetched.body.petition.client_id).to.equal('administratorClientId');
+      expect(fetched.body.petition.client_secret).to.equal('administratorSecret');
+
+      await request(server)
+        .delete('/tenants/tenant_1/petitions/' + created.body.id)
+        .set({ Authorization: userToken })
+        .expect(200);
+    });
+  });
+
 });

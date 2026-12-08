@@ -61,6 +61,8 @@ federation-registry-backend-api/JavaScript/config.json
 
 \*Note: If you are running federation registry in a development instance consider using a [mock deployer](https://github.com/rciam/rciam-federation-registry-agent/tree/mock-deployer). 
 
+Set `generate_client_credentials` to `true` in the tenant configuration to automatically generate OIDC client IDs and secrets for regular users. Existing administrators can still edit them manually.
+
 
 #### **Backend API**
 
